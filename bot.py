@@ -425,27 +425,8 @@ def main():
     app.add_handler(CommandHandler("resume", resume))
     app.add_handler(CommandHandler("endgame", endgame))
     app.add_handler(CommandHandler("players", players))
-
-    # Render free Web Services need an HTTP listener. Webhooks let Telegram
-    # send updates to this service instead of relying on long polling.
-    port = int(os.environ.get("PORT", "10000"))
-    public_url = os.environ["RENDER_EXTERNAL_URL"].rstrip("/")
-    webhook_path = os.environ["WEBHOOK_PATH"]
-    webhook_secret = os.environ["WEBHOOK_SECRET"]
-
-    if not webhook_path or not webhook_secret:
-        raise RuntimeError("Set WEBHOOK_PATH and WEBHOOK_SECRET in Render environment variables.")
-
-    log.info("Starting Tarik Bingo webhook server on port %s", port)
-    app.run_webhook(
-        listen="0.0.0.0",
-        port=port,
-        url_path=webhook_path,
-        webhook_url=f"{public_url}/{webhook_path}",
-        secret_token=webhook_secret,
-        allowed_updates=Update.ALL_TYPES,
-        drop_pending_updates=True,
-    )
+    log.info("Tarik Bingo is starting...")
+    app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
 if __name__ == "__main__":
