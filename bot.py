@@ -410,9 +410,12 @@ async def players(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"👥 Registered players: {count}/{MAX_PLAYERS}")
 
 
+
 def main():
     init_db()
+
     app = Application.builder().token(BOT_TOKEN).build()
+
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CommandHandler("newgame", newgame))
@@ -425,9 +428,37 @@ def main():
     app.add_handler(CommandHandler("resume", resume))
     app.add_handler(CommandHandler("endgame", endgame))
     app.add_handler(CommandHandler("players", players))
-    log.info("Tarik Bingo is starting...")
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+
+    port = int(os.environ.get("PORT", "10000"))
+    webhook_path = os.environ.get("WEBHOOK_PATH", "tarik-bingo-webhook")
+    render_url = os.environ["RENDER_EXTERNAL_URL"].rstrip("/")
+    webhook_url = f"{render_url}/{webhook_path}"
+
+    log.info("Tarik Bingo is starting with webhook...")
+
+    app.run_webhook(
+        listen="0.0.0.0",
+        port=port,
+        url_path=webhook_path,
+        webhook_url=webhook_url,
+        allowed_updates=Update.ALL_TYPES,
+    )
 
 
 if __name__ == "__main__":
     main()
+
+
+    
+    
+    
+    
+
+    
+    
+    
+    
+    
+    
+     
+    
