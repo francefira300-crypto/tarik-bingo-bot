@@ -321,3 +321,6 @@ async def join_demo_game(update, context):
             run_countdown(context.application, game_id)
         )
 
+if __name__ == "__main__":
+    main()
+
