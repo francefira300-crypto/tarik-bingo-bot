@@ -219,6 +219,40 @@ async def run_countdown(application, game_id):
             log.exception("Could not notify player")
 
 
+
+async def run_countdown(application, game_id):
+    await asyncio.sleep(COUNTDOWN_SECONDS)
+
+    with db() as con:
+        game = con.execute(
+            "SELECT status FROM games WHERE id=?", (game_id,)
+        ).fetchone()
+
+        if not game or game["status"] != "COUNTDOWN":
+            return
+
+        con.execute(
+            "UPDATE games SET status='RUNNING', started_at=? WHERE id=?",
+            (datetime.now(timezone.utc).isoformat(), game_id),
+        )
+
+        users = con.execute(
+            "SELECT user_id FROM game_entries WHERE game_id=?",
+            (game_id,),
+        ).fetchall()
+
+    for user in users:
+        try:
+            await application.bot.send_message(
+                chat_id=user["user_id"],
+                text=f"🎱 Tarik Bingo Game #{game_id} STARTED!\n"
+                     "Registration is now closed.\n"
+                     "Bingo number engine will be added next."
+            )
+        except Exception:
+            log.exception("Could not notify player")
+
+
 async def join_demo_game(update, context):
     p = player(update.effective_user.id)
     if not p:
