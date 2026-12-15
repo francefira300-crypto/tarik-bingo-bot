@@ -321,7 +321,13 @@ async def join_demo_game(update, context):
             run_countdown(context.application, game_id)
         )
 
-
+async def help_command(update, context):
+    await update.message.reply_text(
+        "Welcome to Tarik Bingo!\n"
+        "Use /start to begin.\n"
+        "Use /help to see the rules."
+    )
+    
 def main():
     init_db()
 
