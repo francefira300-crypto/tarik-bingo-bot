@@ -185,238 +185,105 @@ async def ledger(update, context):
     await update.message.reply_text("\n".join(lines))
 
 
+ 
+async def run_countdown(application, game_id):
+    await asyncio.sleep(COUNTDOWN_SECONDS)
+
+    with db() as con:
+        game = con.execute(
+            "SELECT status FROM games WHERE id=?", (game_id,)
+        ).fetchone()
+
+        if not game or game["status"] != "COUNTDOWN":
+            return
+
+        con.execute(
+            "UPDATE games SET status='RUNNING', started_at=? WHERE id=?",
+            (datetime.now(timezone.utc).isoformat(), game_id),
+        )
+
+        users = con.execute(
+            "SELECT user_id FROM game_entries WHERE game_id=?",
+            (game_id,),
+        ).fetchall()
+
+    for user in users:
+        try:
+            await application.bot.send_message(
+                chat_id=user["user_id"],
+                text=f"🎱 Tarik Bingo Game #{game_id} STARTED!\n"
+                     "Registration is now closed.\n"
+                     "Bingo number engine will be added next."
+            )
+        except Exception:
+            log.exception("Could not notify player")
+
+
 async def join_demo_game(update, context):
     p = player(update.effective_user.id)
     if not p:
         await update.message.reply_text("Mee /start jalqaba.")
         return
+
+    start_timer = False
+
     with db() as con:
-        game = con.execute("SELECT * FROM games WHERE status='OPEN' ORDER BY id DESC LIMIT 1").fetchone()
+        game = con.execute(
+            "SELECT * FROM games WHERE status IN ('OPEN','COUNTDOWN') "
+            "ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+
         if not game:
-            cur = con.execute("INSERT INTO games(status) VALUES('OPEN')")
+            cur = con.execute(
+                "INSERT INTO games(status) VALUES('OPEN')"
+            )
             game_id = cur.lastrowid
-            game = con.execute("SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
+            game = con.execute(
+                "SELECT * FROM games WHERE id=?", (game_id,)
+            ).fetchone()
+
         existing = con.execute(
             "SELECT cards FROM game_entries WHERE game_id=? AND user_id=?",
             (game["id"], update.effective_user.id),
         ).fetchone()
+
         if existing:
             await update.message.reply_text(
-                f"Game #{game['id']} irratti duraan galmooftaniittu. Cartela: {existing['cards']}."
+                f"Game #{game['id']} irratti duraan galmooftaniittu."
             )
             return
+
         con.execute(
             "INSERT INTO game_entries(game_id,user_id,cards) VALUES(?,?,1)",
             (game["id"], update.effective_user.id),
         )
+
         count = con.execute(
-            "SELECT COUNT(*) AS n FROM game_entries WHERE game_id=?", (game["id"],)
+            "SELECT COUNT(*) AS n FROM game_entries WHERE game_id=?",
+            (game["id"],),
         ).fetchone()["n"]
+
+        if count >= MIN_PLAYERS and game["status"] == "OPEN":
+            con.execute(
+                "UPDATE games SET status='COUNTDOWN' WHERE id=?",
+                (game["id"],),
+            )
+            start_timer = True
+
+        game_id = game["id"]
+
     await update.message.reply_text(
-        f"✅ Game #{game['id']} irratti demo'n galmooftan.\n"
+        f"✅ Game #{game_id} irratti galmooftan!\n"
         f"Players: {count}/{MAX_PLAYERS}\n"
         f"Minimum players: {MIN_PLAYERS}\n"
-        f"Cartela tokko: {CARTELA_PRICE} ETB (demo value).\n\n"
-        "Itti fufuun game engine fi countdown admin irraa qindaa'a. "
-        "Kun amma registration demo qofa dha."
+        f"Cartela: {CARTELA_PRICE} ETB (demo value)."
     )
 
-
-async def invite(update, context):
-    me = await context.bot.get_me()
-    await update.message.reply_text(
-        f"🎁 Hiriyoota kee affeeri:\nhttps://t.me/{me.username}?start=invite_{update.effective_user.id}\n"
-        "Referral bonus amma demo keessatti hin hojjetu."
-    )
-
-
-async def channel(update, context):
-    if CHANNEL_URL:
-        await update.message.reply_text(f"📢 Join our channel: {CHANNEL_URL}")
-    else:
-        await update.message.reply_text("Channel link admin'n yeroo booda ni galcha.")
-
-
-async def support(update, context):
-    if SUPPORT_USERNAME:
-        await update.message.reply_text(f"🎧 Customer Support: @{SUPPORT_USERNAME.lstrip('@')}")
-    else:
-        await update.message.reply_text("Customer Support username admin'n yeroo booda ni galcha.")
-
-
-async def help_rules(update, context):
-    await update.message.reply_text(
-        "📖 Help and Rules\n\n"
-        "• Registration contact share gochuun raawwatama.\n"
-        "• Welcome bonus 20 ETB DEMO qofa.\n"
-        "• Bingo numbers 1–75 ta'u.\n"
-        "• Cartela tokkoon hanga sadiitti (future game setup).\n"
-        "• Min players 4; max players 500 (future game setup).\n"
-        "• 50-second countdown fi winner automation amma guutumaan hin hojjetan.\n"
-        "• Deposit, withdraw fi cash prizes hin jiran. Demo balance cash miti."
-    )
-
-
-async def admin_panel(update, context):
-    if update.effective_user.id != ADMIN_ID:
-        await update.message.reply_text("Admin qofaaf.")
-        return
-    await update.message.reply_text("🛠 Tarik Bingo Admin Panel", reply_markup=admin_keyboard())
-
-
-async def admin_stats(update, context):
-    if update.effective_user.id != ADMIN_ID:
-        return
-    with db() as con:
-        players = con.execute("SELECT COUNT(*) n FROM players").fetchone()["n"]
-        games = con.execute("SELECT COUNT(*) n FROM games").fetchone()["n"]
-        entries = con.execute("SELECT COUNT(*) n FROM game_entries").fetchone()["n"]
-    await update.message.reply_text(
-        f"📊 Statistics\nPlayers: {players}\nGames created: {games}\nGame entries: {entries}\nMode: DEMO ONLY"
-    )
-
-
-async def admin_players(update, context):
-    if update.effective_user.id != ADMIN_ID:
-        return
-    with db() as con:
-        rows = con.execute(
-            "SELECT user_id,name,phone,main_balance,bonus_balance FROM players ORDER BY joined_at DESC LIMIT 20"
-        ).fetchall()
-    if not rows:
-        await update.message.reply_text("Players hin jiran.")
-        return
-    lines = ["👥 Latest players:"]
-    for r in rows:
-        lines.append(
-            f"{r['name']} | ID {r['user_id']} | {r['phone']} | "
-            f"Main {r['main_balance']:.2f} | Bonus {r['bonus_balance']:.2f}"
+    if start_timer:
+        await update.message.reply_text(
+            f"⏳ Countdown {COUNTDOWN_SECONDS} seconds jalqabe!"
         )
-    await update.message.reply_text("\n".join(lines))
-
-
-async def admin_game(update, context):
-    if update.effective_user.id != ADMIN_ID:
-        return
-    with db() as con:
-        game = con.execute("SELECT * FROM games ORDER BY id DESC LIMIT 1").fetchone()
-        if not game:
-            await update.message.reply_text("Game hin jiru.")
-            return
-        count = con.execute(
-            "SELECT COUNT(*) n FROM game_entries WHERE game_id=?", (game["id"],)
-        ).fetchone()["n"]
-    await update.message.reply_text(
-        f"🎮 Current/latest Game: #{game['id']}\nStatus: {game['status']}\nPlayers: {count}\n"
-        "Countdown/draw engine amma hin dabalamin."
-    )
-
-
-async def admin_bonus(update, context):
-    if update.effective_user.id != ADMIN_ID:
-        return
-    await update.message.reply_text(
-        "🎁 Bonus tools: player ID fi amount itti dabaluuf command:\n"
-        "/addbonus USER_ID AMOUNT\n\n"
-        "DEMO balance qofa."
-    )
-
-
-async def add_bonus(update, context):
-    if update.effective_user.id != ADMIN_ID:
-        return
-    if len(context.args) != 2:
-        await update.message.reply_text("Fayyadama: /addbonus USER_ID AMOUNT")
-        return
-    try:
-        uid, amount = int(context.args[0]), float(context.args[1])
-        if amount <= 0 or amount > 10000:
-            raise ValueError
-    except ValueError:
-        await update.message.reply_text("User ID ykn amount sirrii miti.")
-        return
-    now = datetime.now(timezone.utc).isoformat()
-    with db() as con:
-        cur = con.execute(
-            "UPDATE players SET bonus_balance=bonus_balance+? WHERE user_id=?", (amount, uid)
+        context.application.create_task(
+            run_countdown(context.application, game_id)
         )
-        if cur.rowcount == 0:
-            await update.message.reply_text("Player hin argamne.")
-            return
-        con.execute(
-            "INSERT INTO ledger(user_id,kind,amount,note,created_at) VALUES(?,?,?,?,?)",
-            (uid, "ADMIN_BONUS", amount, "Admin demo bonus", now),
-        )
-    await update.message.reply_text(f"✅ {amount:.2f} demo ETB bonus dabalame.")
 
-
-async def text_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    msg = update.message.text.strip()
-    if msg == "🎮 Play Games":
-        await update.message.reply_text("🎮 Play Games — demo Bingo", reply_markup=play_keyboard())
-    elif msg == "💰 Check Balance" or msg in ("💵 Main Balance", "🎁 Bonus Balance"):
-        await show_balance(update, context)
-    elif msg == "👛 Wallet":
-        await wallet(update, context)
-    elif msg == "📒 Ledger":
-        await ledger(update, context)
-    elif msg == "📥 Deposit":
-        await update.message.reply_text("Deposit ammaaf hin hojjetu. DEMO MODE ONLY.")
-    elif msg == "📤 Withdraw":
-        await update.message.reply_text("Withdraw ammaaf hin hojjetu. DEMO MODE ONLY.")
-    elif msg == "🎁 Invite Friend":
-        await invite(update, context)
-    elif msg == "📢 Join Our Channel":
-        await channel(update, context)
-    elif msg == "🎧 Customer Support":
-        await support(update, context)
-    elif msg == "📖 Help and Rules":
-        await help_rules(update, context)
-    elif msg == "🎱 Join Bingo (Demo)":
-        await join_demo_game(update, context)
-    elif msg == "⬅️ Main Menu":
-        await update.message.reply_text("Main Menu", reply_markup=main_keyboard())
-    elif msg == "📊 Statistics":
-        await admin_stats(update, context)
-    elif msg == "👥 Players":
-        await admin_players(update, context)
-    elif msg == "🎮 Current Game":
-        await admin_game(update, context)
-    elif msg == "🎁 Bonus Tools":
-        await admin_bonus(update, context)
-    else:
-        await update.message.reply_text("Menu keessaa filadhu ykn /help fayyadami.")
-
-
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await help_rules(update, context)
-
-
-def main():
-    init_db()
-    app = Application.builder().token(BOT_TOKEN).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("help", help_command))
-    app.add_handler(CommandHandler("admin", admin_panel))
-    app.add_handler(CommandHandler("addbonus", add_bonus))
-    app.add_handler(MessageHandler(filters.CONTACT, register_contact))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_router))
-
-    if BASE_URL:
-        app.run_webhook(
-            listen="0.0.0.0",
-            port=PORT,
-            url_path=WEBHOOK_PATH,
-            webhook_url=f"{BASE_URL}/{WEBHOOK_PATH}",
-            secret_token=None,
-        )
-    else:
-        app.run_polling()
-
-
-if __name__ == "__main__":
-    main()
-    
-    
-     
-    
