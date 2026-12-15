@@ -321,6 +321,33 @@ async def join_demo_game(update, context):
             run_countdown(context.application, game_id)
         )
 
+
+def main():
+    init_db()
+
+    app = Application.builder().token(BOT_TOKEN).build()
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("help", help_command))
+    app.add_handler(CommandHandler("admin", admin_panel))
+    app.add_handler(CommandHandler("addbonus", add_bonus))
+
+    app.add_handler(MessageHandler(filters.CONTACT, register_contact))
+    app.add_handler(
+        MessageHandler(filters.TEXT & ~filters.COMMAND, text_router)
+    )
+
+    if BASE_URL:
+        app.run_webhook(
+            listen="0.0.0.0",
+            port=PORT,
+            url_path=WEBHOOK_PATH,
+            webhook_url=f"{BASE_URL}/{WEBHOOK_PATH}",
+        )
+    else:
+        app.run_polling()
+
+
 if __name__ == "__main__":
     main()
 
