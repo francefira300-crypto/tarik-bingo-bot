@@ -327,6 +327,14 @@ async def help_command(update, context):
         "Use /start to begin.\n"
         "Use /help to see the rules."
     )
+
+async def admin_panel(update: Update, context):
+    user = update.effective_user
+
+    await update.message.reply_text(
+        "🔐 Tarik Bingo Admin Panel\n\n"
+        "Welcome to Admin Panel!"
+    )
     
 def main():
     init_db()
