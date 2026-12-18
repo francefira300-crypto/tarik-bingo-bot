@@ -5,37 +5,106 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tarik Bingo</title>
 <style>
+:root{
+--bg:#111b1b;
+--panel:#1d302a;
+--green:#087f5b;
+--gold:#d9a441;
+--cream:#f4f0e6;
+--muted:#b9c9c2;
+--line:#34534a;
+}
 *{box-sizing:border-box}
 body{
- margin:0;
- background:#111B1B;
- color:#F4F0E6;
- font-family:Arial,sans-serif;
- padding:22px;
+margin:0;
+background:var(--bg);
+color:var(--cream);
+font-family:Arial,sans-serif;
+padding:18px 16px 36px;
 }
-header{text-align:center;margin:35px 0}
-h1{color:#D9A441;font-size:34px}
-.subtitle{color:#B9C9C2}
-.balance{
- background:#1D302A;
- border:1px solid #087F5B;
- border-radius:18px;
- padding:22px;
- margin:25px 0;
+header{text-align:center;padding:22px 0 18px}
+h1{margin:0;color:var(--gold);font-size:34px}
+.subtitle{color:var(--muted);margin-top:12px}
+.panel{
+background:var(--panel);
+border:1px solid var(--line);
+border-radius:22px;
+padding:22px;
+margin:18px 0;
 }
-.amount{font-size:30px;color:#D9A441;font-weight:bold}
+.small-label{color:var(--muted);margin-bottom:8px}
+.amount{font-size:32px;color:var(--gold);font-weight:800}
+.bonus{color:var(--cream)}
 button{
- width:100%;
- padding:16px;
- margin:8px 0;
- border:0;
- border-radius:12px;
- background:#087F5B;
- color:white;
- font-size:16px;
- font-weight:bold;
+width:100%;
+padding:17px 14px;
+margin:8px 0;
+border:0;
+border-radius:14px;
+background:var(--green);
+color:white;
+font-size:16px;
+font-weight:700;
+cursor:pointer;
 }
-.gold{background:#D9A441;color:#111B1B}
+button.primary{background:var(--gold);color:#17201c}
+button.secondary{background:#203b32;border:1px solid var(--line)}
+.hidden{display:none!important}
+.topline{
+display:flex;
+align-items:center;
+justify-content:space-between;
+gap:10px;
+margin:12px 0 18px;
+}
+.topline button{width:auto;margin:0;padding:11px 16px}
+.pill{
+background:#0e211b;
+border:1px solid var(--line);
+border-radius:12px;
+padding:10px 13px;
+color:var(--gold);
+font-weight:700;
+}
+.game-head{
+display:grid;
+grid-template-columns:repeat(3,1fr);
+gap:8px;
+margin:12px 0;
+}
+.stat{
+background:#0e211b;
+border:1px solid var(--line);
+border-radius:12px;
+padding:10px 4px;
+text-align:center;
+}
+.stat b{display:block;color:var(--gold);margin-top:5px}
+.ball{text-align:center;font-size:27px;color:var(--gold);padding:12px}
+.board{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.cell{
+aspect-ratio:1;
+background:#0e211b;
+border:1px solid #34534a;
+border-radius:10px;
+display:flex;
+align-items:center;
+justify-content:center;
+font-weight:700;
+}
+.cell.free{background:var(--gold);color:#17201c}
+.cell.marked{background:var(--green)}
+.number-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:5px}
+.number{
+padding:8px 0;
+text-align:center;
+border-radius:7px;
+background:#0e211b;
+color:var(--muted);
+font-size:12px;
+}
+.number.called{background:var(--gold);color:#17201c}
+.note{color:var(--muted);font-size:13px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -43,17 +112,192 @@ button{
 <h1>🎱 TARIK BINGO</h1>
 <p class="subtitle">YOUR GAME. YOUR STYLE.</p>
 </header>
+<main id="home">
+<section class="panel">
+<p class="small-label">Main Balance</p>
+<p class="amount">0.00 ETB</p>
+<p class="bonus">Bonus Balance: <b style="color:var(--gold)">20 Points</b></p>
+</section>
 
-<div class="balance">
-<p>Main Balance</p>
-<div class="amount">0.00 ETB</div>
-<p>Bonus Balance: 20 Points</p>
+<button class="primary" onclick="showPage('game')">🎮 PLAY BINGO</button>
+<button onclick="showPage('wallet')">💳 WALLET</button>
+<button onclick="showPage('invite')">👥 INVITE & EARN</button>
+<button onclick="showPage('promo')">🎁 PROMO CODE</button>
+<button onclick="showPage('ledger')">📜 LEDGER</button>
+</main>
+
+<section id="game" class="hidden">
+<div class="topline">
+<button class="secondary" onclick="showPage('home')">← Back</button>
+<span class="pill">DEMO GAME</span>
 </div>
+<div class="game-head">
+<div class="stat">STAKE<b>10 pts</b></div>
+<div class="stat">TIME<b id="timer">50s</b></div>
+<div class="stat">STATUS<b id="status">Ready</b></div>
+</div>
+<div class="panel">
+<div class="ball" id="lastBall">BINGO</div>
+<div class="board" id="card"></div>
+<p class="note">Demo only: tap a number when it is called. This preview does not connect to other players or award cash.</p>
+<button class="primary" id="startBtn" onclick="startDemo()">START DEMO DRAW</button>
+</div>
+<div class="panel">
+<b>Called Numbers</b>
+<div class="number-grid" id="calledGrid"></div>
+</div>
+</section>
 
-<button class="gold" onclick="alert('Game section coming soon!')">🎮 PLAY BINGO</button>
-<button onclick="alert('Wallet coming soon!')">💳 WALLET</button>
-<button onclick="alert('Invite section coming soon!')">👥 INVITE & EARN</button>
-<button onclick="alert('Promo section coming soon!')">🎁 PROMO CODE</button>
-<button onclick="alert('Ledger coming soon!')">📜 LEDGER</button>
+<section id="wallet" class="hidden">
+<div class="topline">
+<button class="secondary" onclick="showPage('home')">← Back</button>
+<span class="pill">WALLET</span>
+</div>
+<div class="panel">
+<p class="small-label">Main Balance</p>
+<p class="amount">0.00 ETB</p>
+<p class="small-label">Bonus Balance</p>
+<p class="amount">20 Points</p>
+<p class="note">Wallet actions are not connected yet. No deposits or withdrawals are processed.</p>
+</div>
+<button class="secondary" onclick="alert('Deposit is not available in this demo.')">DEPOSIT</button>
+<button class="secondary" onclick="alert('Withdraw is not available in this demo.')">WITHDRAW</button>
+<button class="secondary" onclick="showPage('ledger')">LEDGER</button>
+</section>
+
+<section id="invite" class="hidden">
+<div class="topline">
+<button class="secondary" onclick="showPage('home')">← Back</button>
+<span class="pill">INVITE</span>
+</div>
+<div class="panel">
+<h2>INVITE & EARN</h2>
+<p>Invite friends to discover Tarik Bingo.</p>
+<p class="note">Referral rewards are a preview only and are not credited in this demo.</p>
+</div>
+</section>
+
+<section id="promo" class="hidden">
+<div class="topline">
+<button class="secondary" onclick="showPage('home')">← Back</button>
+<span class="pill">PROMO</span>
+</div>
+<div class="panel">
+<h2>PROMO CODE</h2>
+<input id="promoCode" placeholder="Enter promo code" style="width:100%;padding:14px;border-radius:10px">
+<button onclick="alert('Promo codes are not active in this demo.')">APPLY CODE</button>
+</div>
+</section>
+
+<section id="ledger" class="hidden">
+<div class="topline">
+<button class="secondary" onclick="showPage('home')">← Back</button>
+<span class="pill">LEDGER</span>
+</div>
+<div class="panel">
+<h2>TRANSACTION HISTORY</h2>
+<p class="note">No transactions yet. This is a demo preview.</p>
+</div>
+ </section>
+ <script>
+const pages=['home','game','wallet','invite','promo','ledger'];
+
+function showPage(id){
+pages.forEach(p=>{
+document.getElementById(p).classList.toggle('hidden',p!==id);
+});
+window.scrollTo(0,0);
+}
+
+function makeCard(){
+const cols=[[1,15],[16,30],[31,45],[46,60],[61,75]];
+const card=[];
+for(let c=0;c<5;c++){
+let nums=[];
+while(nums.length<5){
+let n=Math.floor(Math.random()*(cols[c][1]-cols[c][0]+1))+cols[c][0];
+if(!nums.includes(n))nums.push(n);
+}
+card.push(nums);
+}
+const el=document.getElementById('card');
+el.innerHTML='';
+for(let r=0;r<5;r++){
+for(let c=0;c<5;c++){
+const cell=document.createElement('div');
+cell.className='cell'+(r===2&&c===2?' free':'');
+cell.textContent=r===2&&c===2?'★':card[c][r];
+cell.onclick=()=>{
+if(cell.classList.contains('called'))cell.classList.toggle('marked');
+};
+el.appendChild(cell);
+}
+}
+}
+
+let drawInterval=null;
+let tickInterval=null;
+let called=[];
+
+function startDemo(){
+if(drawInterval||tickInterval)return;
+called=[];
+let seconds=50;
+document.getElementById('timer').textContent=seconds+'s';
+document.getElementById('status').textContent='Running';
+document.getElementById('startBtn').disabled=true;
+document.getElementById('startBtn').textContent='DRAWING...';
+
+makeCard();
+renderCalled();
+
+tickInterval=setInterval(()=>{
+seconds--;
+document.getElementById('timer').textContent=seconds+'s';
+if(seconds<=0){
+clearInterval(tickInterval);
+tickInterval=null;
+clearInterval(drawInterval);
+drawInterval=null;
+document.getElementById('status').textContent='Finished';
+document.getElementById('startBtn').disabled=false;
+document.getElementById('startBtn').textContent='START DEMO DRAW';
+}
+},1000);
+
+drawInterval=setInterval(()=>{
+if(called.length>=75){
+clearInterval(drawInterval);
+drawInterval=null;
+return;
+}
+let n;
+do{
+n=Math.floor(Math.random()*75)+1;
+}while(called.includes(n));
+
+called.push(n);
+document.getElementById('lastBall').textContent='🎱 '+n;
+renderCalled();
+
+document.querySelectorAll('#card .cell').forEach(cell=>{
+if(cell.textContent==String(n))cell.classList.add('called');
+});
+},2500);
+}
+
+function renderCalled(){
+const g=document.getElementById('calledGrid');
+g.innerHTML='';
+called.forEach(n=>{
+const d=document.createElement('div');
+d.className='number called';
+d.textContent=n;
+g.appendChild(d);
+});
+}
+
+makeCard();
+</script>
 </body>
 </html>
