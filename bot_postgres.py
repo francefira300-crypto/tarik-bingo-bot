@@ -28,7 +28,10 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 ADMIN_ID = int(os.getenv("ADMIN_ID", "8873615422"))
 PORT = int(os.getenv("PORT", "10000"))
 WEBHOOK_PATH = os.getenv("WEBHOOK_PATH", "tarik-bingo-webhook").strip("/")
-BASE_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
+BASE_URL = os.getenv(
+    "RENDER_EXTERNAL_URL",
+    "https://tarik-bingo-bot.onrender.com"
+).rstrip("/")
 CHANNEL_URL = os.getenv("CHANNEL_URL", "").strip()
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "").strip().lstrip("@")
 
