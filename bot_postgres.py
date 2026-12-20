@@ -306,24 +306,46 @@ async def admin_recent_winners(update: Update, context: ContextTypes.DEFAULT_TYP
     ))
 
 
-async def begin_selection_countdown(application, game_id):
-    await asyncio.sleep(COUNTDOWN_SECONDS)
+async def start_game_after_selection(application, game_id):
+    """Close selection and start drawing, provided the shared timer has expired."""
     with db() as con:
-        game = con.execute("SELECT status FROM games WHERE id=%s FOR UPDATE", (game_id,)).fetchone()
+        game = con.execute(
+            "SELECT status, selection_ends_at FROM games WHERE id=%s FOR UPDATE",
+            (game_id,),
+        ).fetchone()
         if not game or game["status"] != "SELECTING":
             return
-        entries = con.execute("SELECT user_id FROM game_entries WHERE game_id=%s", (game_id,)).fetchall()
-        if not entries:
-            con.execute("UPDATE games SET status='CANCELLED',ended_at=%s WHERE id=%s", (now_utc(), game_id))
+        remaining = (game["selection_ends_at"] - now_utc()).total_seconds()
+        if remaining > 0:
             return
-        con.execute("UPDATE games SET status='RUNNING',started_at=%s WHERE id=%s", (now_utc(), game_id))
+        entries = con.execute(
+            "SELECT user_id FROM game_entries WHERE game_id=%s", (game_id,)
+        ).fetchall()
+        if not entries:
+            con.execute(
+                "UPDATE games SET status='CANCELLED', ended_at=%s WHERE id=%s",
+                (now_utc(), game_id),
+            )
+            return
+        con.execute(
+            "UPDATE games SET status='RUNNING', started_at=%s WHERE id=%s",
+            (now_utc(), game_id),
+        )
+
     for entry in entries:
         try:
-            await application.bot.send_message(entry["user_id"], f"🎱 Game #{game_id} started! Cartela selection is closed. Good luck!")
+            await application.bot.send_message(
+                entry["user_id"],
+                f"🎱 Game #{game_id} started! Cartela selection is closed. Good luck!",
+            )
         except Exception:
             log.exception("Could not notify player at game start")
     await draw_numbers(application, game_id)
 
+
+async def begin_selection_countdown(application, game_id):
+    await asyncio.sleep(COUNTDOWN_SECONDS)
+    await start_game_after_selection(application, game_id)
 
 async def draw_numbers(application, game_id):
     numbers = list(range(1, 76))
@@ -388,91 +410,128 @@ def get_game_entries(game_id):
 
 
 async def open_next_game(application):
-    """Create the next shared selection room immediately after a game ends."""
+    """Open a shared room. The 50-second timer begins with the first Cartela."""
     with db() as con:
         active = con.execute(
-            "SELECT id FROM games WHERE status IN ('SELECTING','RUNNING') ORDER BY id DESC LIMIT 1"
+            "SELECT id FROM games WHERE status IN ('OPEN','SELECTING','RUNNING') ORDER BY id DESC LIMIT 1"
         ).fetchone()
         if active:
             return active["id"]
         game = con.execute(
-            "INSERT INTO games(status,selection_started_at,selection_ends_at) "
-            "VALUES ('SELECTING',%s,%s) RETURNING id",
-            (now_utc(), now_utc() + timedelta(seconds=COUNTDOWN_SECONDS)),
+            "INSERT INTO games(status) VALUES ('OPEN') RETURNING id"
         ).fetchone()
-        game_id = game["id"]
-    application.create_task(begin_selection_countdown(application, game_id))
-    return game_id
-
+        return game["id"]
 
 async def join_demo_game(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if not get_player(user_id):
         await update.message.reply_text("Please register first using /start.")
         return
+
     with db() as con:
-        game = con.execute("SELECT * FROM games WHERE status='SELECTING' ORDER BY id DESC LIMIT 1 FOR UPDATE").fetchone()
+        game = con.execute(
+            "SELECT * FROM games WHERE status IN ('OPEN','SELECTING') ORDER BY id DESC LIMIT 1 FOR UPDATE"
+        ).fetchone()
         if not game:
-            game = con.execute(""" INSERT INTO games(status,selection_started_at,selection_ends_at) VALUES ('SELECTING',%s,%s) RETURNING * """, (now_utc(), now_utc() + timedelta(seconds=COUNTDOWN_SECONDS))).fetchone()
-            game_id = game["id"]
-            context.application.create_task(begin_selection_countdown(context.application, game_id))
-        else:
-            game_id = game["id"]
-        existing = con.execute("SELECT cartela_number FROM game_entries WHERE game_id=%s AND user_id=%s", (game_id, user_id)).fetchone()
-        count = con.execute("SELECT COUNT(*) AS n FROM game_entries WHERE game_id=%s", (game_id,)).fetchone()["n"]
+            game = con.execute(
+                "INSERT INTO games(status) VALUES ('OPEN') RETURNING *"
+            ).fetchone()
+        game_id = game["id"]
+        existing = con.execute(
+            "SELECT cartela_number FROM game_entries WHERE game_id=%s AND user_id=%s",
+            (game_id, user_id),
+        ).fetchone()
+        count = con.execute(
+            "SELECT COUNT(*) AS n FROM game_entries WHERE game_id=%s", (game_id,)
+        ).fetchone()["n"]
+
     if existing:
-        await update.message.reply_text(f"You already selected Cartela #{existing['cartela_number']} in game #{game_id}.")
+        await update.message.reply_text(
+            f"You already selected Cartela #{existing['cartela_number']} in game #{game_id}."
+        )
         return
     if count >= MAX_PLAYERS:
         await update.message.reply_text("This game is full. Please wait for the next game.")
         return
+
     context.user_data["choosing_game_id"] = game_id
     await update.message.reply_text(
         f"🎮 Game #{game_id}\nPlayers: {count}/{MAX_PLAYERS}\n"
-        f"⏳ Cartela selection closes in {COUNTDOWN_SECONDS} seconds from the first player's entry.\n\n"
-        "Send one available Cartela number from 1 to 500."
+        "⏳ The 50-second countdown starts when the first player confirms a Cartela.\n\n"
+        "Send one Cartela number from 1 to 500."
     )
-
 
 async def choose_cartela(update: Update, context: ContextTypes.DEFAULT_TYPE):
     raw = (update.message.text or "").strip()
     if not raw.isdigit():
         await update.message.reply_text("Please send a Cartela number from 1 to 500.")
-        return
+        return True
     cartela = int(raw)
     if not CARTELA_MIN <= cartela <= CARTELA_MAX:
         await update.message.reply_text("Invalid Cartela. Choose a number from 1 to 500.")
-        return
+        return True
+
     game_id = context.user_data.get("choosing_game_id")
     if not game_id:
         return False
     user_id = update.effective_user.id
     card = make_card()
+    start_timer = False
     try:
         with db() as con:
-            game = con.execute("SELECT status,selection_ends_at FROM games WHERE id=%s FOR UPDATE", (game_id,)).fetchone()
-            if not game or game["status"] != "SELECTING" or game["selection_ends_at"] <= now_utc():
+            game = con.execute(
+                "SELECT status, selection_ends_at FROM games WHERE id=%s FOR UPDATE",
+                (game_id,),
+            ).fetchone()
+            if not game or game["status"] not in ("OPEN", "SELECTING"):
+                context.user_data.pop("choosing_game_id", None)
+                await update.message.reply_text("⏰ This game's Cartela selection is closed. Join the next game.")
+                return True
+            if game["status"] == "SELECTING" and game["selection_ends_at"] <= now_utc():
                 context.user_data.pop("choosing_game_id", None)
                 await update.message.reply_text("⏰ Cartela selection is closed. Join the next game.")
                 return True
-            count = con.execute("SELECT COUNT(*) AS n FROM game_entries WHERE game_id=%s", (game_id,)).fetchone()["n"]
+            count = con.execute(
+                "SELECT COUNT(*) AS n FROM game_entries WHERE game_id=%s", (game_id,)
+            ).fetchone()["n"]
             if count >= MAX_PLAYERS:
                 await update.message.reply_text("This game is full.")
                 return True
-            con.execute(""" INSERT INTO game_entries(game_id,user_id,cartela_number,card_data) VALUES (%s,%s,%s,%s) """, (game_id, user_id, cartela, Jsonb(card)))
+            con.execute(
+                "INSERT INTO game_entries(game_id,user_id,cartela_number,card_data) VALUES (%s,%s,%s,%s)",
+                (game_id, user_id, cartela, Jsonb(card)),
+            )
+            if game["status"] == "OPEN":
+                now = now_utc()
+                con.execute(
+                    "UPDATE games SET status='SELECTING', selection_started_at=%s, selection_ends_at=%s WHERE id=%s",
+                    (now, now + timedelta(seconds=COUNTDOWN_SECONDS), game_id),
+                )
+                start_timer = True
     except psycopg.errors.UniqueViolation:
-        await update.message.reply_text("That Cartela is already taken, or you already joined this game. Choose another available number.")
+        await update.message.reply_text(
+            "That Cartela is already taken, or you already joined this game. Choose another available number."
+        )
         return True
+
     context.user_data.pop("choosing_game_id", None)
     with db() as con:
-        count = con.execute("SELECT COUNT(*) AS n FROM game_entries WHERE game_id=%s", (game_id,)).fetchone()["n"]
+        count = con.execute(
+            "SELECT COUNT(*) AS n FROM game_entries WHERE game_id=%s", (game_id,)
+        ).fetchone()["n"]
     await update.message.reply_text(
         f"✅ Cartela #{cartela} confirmed for Game #{game_id}!\n"
         f"Players: {count}/{MAX_PLAYERS}\n\n{format_card(card)}\n\n"
         "Keep this chat open to receive the same live numbers as other players."
     )
+    if start_timer:
+        await update.message.reply_text(
+            f"⏳ The {COUNTDOWN_SECONDS}-second countdown has started!"
+        )
+        context.application.create_task(
+            begin_selection_countdown(context.application, game_id)
+        )
     return True
-
 
 async def invite_friend(update: Update, context: ContextTypes.DEFAULT_TYPE):
     me = await context.bot.get_me()
@@ -528,23 +587,28 @@ async def text_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def post_init(application):
-    """Ensure a shared selection room exists when the bot starts."""
+    """Restore an open room or the remaining selection countdown after restart."""
     with db() as con:
         game = con.execute(
             "SELECT id,status,selection_ends_at FROM games "
-            "WHERE status IN ('SELECTING','RUNNING') ORDER BY id DESC LIMIT 1"
+            "WHERE status IN ('OPEN','SELECTING','RUNNING') ORDER BY id DESC LIMIT 1"
         ).fetchone()
     if not game:
         await open_next_game(application)
     elif game["status"] == "SELECTING":
         remaining = max(0, (game["selection_ends_at"] - now_utc()).total_seconds())
-        async def resume_selection():
-            await asyncio.sleep(remaining)
-            await begin_selection_countdown(application, game["id"])
-        application.create_task(resume_selection())
-    else:
-        log.warning("Game %s was RUNNING when the bot restarted; draw recovery is not implemented in this demo backend.", game["id"])
-
+        if remaining == 0:
+            application.create_task(start_game_after_selection(application, game["id"]))
+        else:
+            async def resume_selection():
+                await asyncio.sleep(remaining)
+                await start_game_after_selection(application, game["id"])
+            application.create_task(resume_selection())
+    elif game["status"] == "RUNNING":
+        log.warning(
+            "Game %s was RUNNING when the bot restarted; draw recovery is not implemented in this demo backend.",
+            game["id"],
+        )
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     log.exception("Unhandled bot error", exc_info=context.error)
